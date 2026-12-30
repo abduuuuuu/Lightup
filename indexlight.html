@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Light Up 2026</title>
+<meta name="claude:search" content="A shared 3D birthday cake for celebrating 2026 achievements. People add a coloured candle with their name and a win, then hover or tap candles to read each other’s. A virtual celebration wall in the shape of a cake.">
+<link href="https://fonts.googleapis.com/css2?family=Young+Serif&family=Figtree:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#f4d8d6;--glow:#ffefdc;--ink:#3b1733;--panel:#fff8f3;--btn:#8c1f4c;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#25102d;--glow:#59264a;--ink:#ffeede;--panel:#36183c;--btn:#b83266;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#25102d;--glow:#59264a;--ink:#ffeede;--panel:#36183c;--btn:#b83266;color-scheme:dark}
+*{box-sizing:border-box}html,body{height:100%;margin:0;overflow:hidden}
+body{background:radial-gradient(ellipse at 50% 58%,var(--glow),var(--bg) 70%);color:var(--ink);font:16px/1.45 Figtree,system-ui,sans-serif}
+canvas{position:fixed;inset:0;touch-action:none;outline-offset:-4px}
+header,footer{position:fixed;left:0;right:0;text-align:center;pointer-events:none;padding:0 16px}
+header{top:calc(18px + env(safe-area-inset-top,0px))}footer{bottom:calc(22px + env(safe-area-inset-bottom,0px))}
+h1,h2{font-family:"Young Serif",Georgia,serif;font-weight:400;margin:0}h1{font-size:clamp(2rem,6vw,3.6rem)}
+p{margin:6px 0 12px}
+button{font:600 1rem Figtree,system-ui,sans-serif;border:0;border-radius:99px;padding:14px 26px;cursor:pointer;background:var(--btn);color:#fff;pointer-events:auto}
+button:disabled{opacity:.55;cursor:wait}.quiet{background:transparent;color:var(--ink)}
+:focus-visible{outline:3px solid #f0a12b;outline-offset:2px}
+#tip{position:fixed;max-width:min(280px,80vw);background:var(--panel);padding:12px 16px;border-radius:4px 18px 18px;box-shadow:0 12px 32px #0005;pointer-events:none;overflow-wrap:anywhere}
+#tip b{font-family:"Young Serif",Georgia,serif;font-weight:400;font-size:1.15rem}#tip p{margin:4px 0 0}
+dialog{margin:0 0 0 auto;height:100%;max-height:100%;width:min(420px,100%);border:0;padding:28px;background:var(--panel);color:var(--ink);overflow:auto}
+dialog[open]{animation:in .35s cubic-bezier(.2,.8,.2,1)}dialog::backdrop{background:#1a071a66}
+@keyframes in{from{transform:translateX(100%)}}
+@media(max-width:600px){dialog{margin:auto 0 0;width:100%;max-width:100%;height:auto;max-height:92%;border-radius:22px 22px 0 0}@keyframes in{from{transform:translateY(100%)}}}
+label,legend{display:block;font-weight:600;margin:20px 0 6px;padding:0}
+input[type=text],textarea{width:100%;font:inherit;color:inherit;background:var(--bg);border:2px solid transparent;border-radius:10px;padding:11px}
+[aria-invalid=true]{border-color:#e0475f!important}
+fieldset{border:0;padding:0;margin:0}#colors{display:flex;gap:14px}
+#colors input{appearance:none;width:40px;height:40px;border-radius:50%;background:var(--c);margin:0;cursor:pointer}
+#colors input:checked{box-shadow:0 0 0 3px var(--panel),0 0 0 6px var(--ink)}
+#err{color:#d22f4b;min-height:1.5em;margin-top:12px}
+@media(prefers-reduced-motion:reduce){dialog[open]{animation:none}}
+</style></head><body>
+<header><h1>Light Up 2026</h1><p>Every achievement deserves a candle.</p></header>
+<footer><p id="status" role="status">Setting the table…</p><button id="add" disabled>Add a candle</button></footer>
+<div id="tip" hidden><b></b><p></p></div>
+<dialog id="drawer" aria-labelledby="dh">
+<h2 id="dh">Add your candle</h2>
+<label for="text">What did you achieve this year?</label><textarea id="text" rows="4" maxlength="240" placeholder="I finally launched my first product…"></textarea>
+<label for="name">Your name</label><input type="text" id="name" maxlength="40" placeholder="What should we call you?">
+<fieldset><legend>Choose your candle color</legend><div id="colors"></div></fieldset>
+<p id="err" role="alert"></p>
+<button id="light">Light my candle</button> <button class="quiet" id="cancel">Cancel</button>
+</dialog>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js"></script>
+<script>
+// Paste your two values here. Both are safe to be public. NEVER paste a secret or service_role key.
+const SUPABASE_URL="https://itetvtqpkfpafnvnmcgk.supabase.co";
+const SUPABASE_KEY="sb_publishable_BMHVDTjI7FhyE47sS6FiLA_Dcf5gEfK";
+
+const $=id=>document.getElementById(id);
+const COLORS={Raspberry:"#e83e6c",Marigold:"#f6ad1f",Mint:"#35c2a0",Cornflower:"#4f7df0",Violet:"#9a5be0"};
+const calm=matchMedia("(prefers-reduced-motion:reduce)").matches;
+Object.entries(COLORS).forEach(([n,c],i)=>$("colors").insertAdjacentHTML("beforeend",`<input type="radio" name="c" value="${c}" aria-label="${n}" title="${n}" style="--c:${c}" ${i?"":"checked"}>`));
+const say=t=>$("status").textContent=t;
+
+let renderer;
+try{renderer=new THREE.WebGLRenderer({antialias:true,alpha:true})}catch(e){say("The 3D cake couldn’t load. Check your connection, or try a browser with WebGL turned on.");throw e}
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+renderer.outputEncoding=THREE.sRGBEncoding;
+const canvas=renderer.domElement;document.body.prepend(canvas);
+canvas.tabIndex=0;canvas.setAttribute("aria-label","Birthday cake. Use left and right arrow keys to read candles.");
+const scene=new THREE.Scene(),cam=new THREE.PerspectiveCamera(32,1,.1,100),cake=new THREE.Group();scene.add(cake);
+scene.add(new THREE.HemisphereLight(0xfff0e6,0x5a2a50,.65));
+const sun=new THREE.DirectionalLight(0xfff1dd,.75);sun.position.set(-5,9,6);sun.castShadow=true;sun.shadow.mapSize.set(1024,1024);sun.shadow.bias=-.001;scene.add(sun);
+const warm=new THREE.PointLight(0xffa640,0,9,2);warm.position.y=3.6;scene.add(warm);
+
+const mat=(c,r=.6,m=0)=>new THREE.MeshStandardMaterial({color:new THREE.Color(c).convertSRGBToLinear(),roughness:r,metalness:m});
+function mesh(g,m,x=0,y=0,z=0,p=cake){const o=new THREE.Mesh(g,m);o.position.set(x,y,z);o.castShadow=o.receiveShadow=true;p.add(o);return o}
+function disc(r,y,h,m,b=.12){const v=(x,y)=>new THREE.Vector2(x,y),pts=[v(0,0),v(r-b,0)];
+ for(let i=0;i<=6;i++){const a=i/6*Math.PI/2;pts.push(v(r-b+Math.sin(a)*b,b-Math.cos(a)*b))}
+ for(let i=0;i<=6;i++){const a=i/6*Math.PI/2;pts.push(v(r-b+Math.cos(a)*b,h-b+Math.sin(a)*b))}
+ pts.push(v(0,h));return mesh(new THREE.LatheGeometry(pts,96),m,0,y)}
+const gold=mat("#d9a95b",.3,.6),cream=mat("#fff0dc",.75),pink=mat("#f08da4",.65),jam=mat("#a51d49",.25),berry=mat("#c51f45",.2);
+disc(3.5,-.2,.2,gold,.08);disc(1.3,-.8,.6,gold);disc(2,-1,.2,gold,.08);
+disc(2.95,0,1.35,pink);disc(2.2,1.35,1.15,cream);disc(2.23,2.36,.16,jam,.08);
+const ball=new THREE.SphereGeometry(1,16,12);
+function ring(n,r,y,s,m,sy=1){for(let i=0;i<n;i++){const a=i/n*Math.PI*2;mesh(ball,m,Math.cos(a)*r,y,Math.sin(a)*r).scale.set(s,s*sy,s)}}
+for(let i=0;i<34;i++){const a=i/34*Math.PI*2,l=.18+.4*Math.abs(Math.sin(i*2.7)),x=Math.cos(a)*2.19,z=Math.sin(a)*2.19;
+ mesh(new THREE.CylinderGeometry(.075,.075,l,10),jam,x,2.45-l/2,z);mesh(ball,jam,x,2.45-l,z).scale.setScalar(.085)}
+ring(54,2.93,.08,.17,cream,.8);ring(40,2.24,1.4,.15,pink,.8);ring(36,2.04,2.53,.11,cream,.9);
+ring(18,2.6,1.42,.15,berry,1.15);ring(72,2.96,.72,.045,gold);
+const floor=mesh(new THREE.PlaneGeometry(40,40),new THREE.ShadowMaterial({opacity:.25}),0,-1,0,scene);floor.rotation.x=-Math.PI/2;floor.castShadow=false;
+
+const fc=document.createElement("canvas");fc.width=fc.height=64;{const g=fc.getContext("2d"),r=g.createRadialGradient(32,38,1,32,32,30);
+ r.addColorStop(0,"#fffbe8");r.addColorStop(.35,"#ffc23d");r.addColorStop(.7,"#ff6a1f88");r.addColorStop(1,"#ff500000");g.fillStyle=r;g.fillRect(0,0,64,64)}
+const flameTex=new THREE.CanvasTexture(fc);
+const candles=new Map(),TOP=2.52,wax=new THREE.CylinderGeometry(.07,.07,.8,16);
+function makeCandle(d,fresh){const g=new THREE.Group(),col=mat(d.color,.45);
+ mesh(wax,col,0,.4,0,g);
+ for(let i=0;i<3;i++){const t=mesh(new THREE.TorusGeometry(.072,.009,6,20),cream,0,.2+i*.22,0,g);t.rotation.x=1.25}
+ mesh(new THREE.CylinderGeometry(.01,.01,.1,6),mat("#2b1a14"),0,.85,0,g);
+ const f=new THREE.Sprite(new THREE.SpriteMaterial({map:flameTex,depthWrite:false,transparent:true}));f.position.y=1.03;g.add(f);
+ const hit=new THREE.Mesh(new THREE.CylinderGeometry(.13,.13,1.3,8),new THREE.MeshBasicMaterial({visible:false}));hit.position.y=.65;hit.userData.id=d.id;g.add(hit);
+ cake.add(g);return{g,f,hit,d,born:fresh?performance.now():0,to:new THREE.Vector3(0,TOP,0),s:1}}
+// Sunflower spiral: even spacing at any count; candles slim down as the cake fills.
+function layout(){const list=[...candles.values()].sort((a,b)=>a.d.t-b.d.t),n=list.length,R=1.85*Math.min(1,.3+Math.sqrt(n)/6);
+ list.forEach((c,i)=>{const r=n>1?R*Math.sqrt((i+.5)/n):0,a=i*2.39996;c.to.set(Math.cos(a)*r,TOP,Math.sin(a)*r);c.s=Math.min(1,Math.sqrt(45/n))});
+ warm.intensity=n?Math.min(1.6,.5+n*.06):0;
+ say(n?`${n} ${n>1?"wins":"win"} glowing. Hover or tap a candle to read one.`:"No candles yet. Yours can be the first.")}
+function sync(items,live){const ids=new Set(items.map(d=>d.id));
+ for(const[id,c]of candles)if(!ids.has(id)){cake.remove(c.g);candles.delete(id)}
+ items.forEach(d=>{if(!candles.has(d.id)){const c=makeCandle(d);candles.set(d.id,c);c.fresh=true;if(live)c.born=performance.now()}});
+ layout();for(const c of candles.values())if(c.fresh){c.g.position.copy(c.to);c.fresh=false}}
+
+const bits=[];
+function burst(p){if(calm)return;const g=new THREE.PlaneGeometry(.09,.05);
+ for(let i=0;i<70;i++){const m=new THREE.Mesh(g,new THREE.MeshBasicMaterial({color:Object.values(COLORS)[i%5],side:2}));m.position.copy(p);cake.add(m);
+ bits.push({m,life:1.8,v:new THREE.Vector3((Math.random()-.5)*4,2+Math.random()*3,(Math.random()-.5)*4)})}}
+
+const ray=new THREE.Raycaster(),ptr=new THREE.Vector2();let pinned=null,hover=null,drag=null,spin=0,key=-1;
+function pick(e){ptr.set(e.clientX/innerWidth*2-1,-((e.clientY-canvas.getBoundingClientRect().top)/canvas.clientHeight)*2+1);ray.setFromCamera(ptr,cam);
+ const h=ray.intersectObjects([...candles.values()].map(c=>c.hit))[0];return h?h.object.userData.id:null}
+canvas.onpointerdown=e=>{drag={x:e.clientX,moved:0};canvas.setPointerCapture(e.pointerId)};
+canvas.onpointermove=e=>{if(drag){const dx=e.clientX-drag.x;drag.x=e.clientX;drag.moved+=Math.abs(dx);cake.rotation.y+=dx*.008}else if(e.pointerType=="mouse"){hover=pick(e);canvas.style.cursor=hover?"pointer":"grab"}};
+canvas.onpointerup=e=>{if(drag&&drag.moved<8)pinned=pick(e);drag=null};
+canvas.onpointercancel=()=>drag=null;
+canvas.onkeydown=e=>{const ids=[...candles.keys()];if(e.key=="Escape")pinned=null;
+ if(ids.length&&/Arrow(Left|Right)/.test(e.key)){key=(key+(e.key=="ArrowRight"?1:ids.length-1))%ids.length;pinned=ids[key]}};
+
+function resize(){const w=innerWidth,h=document.body.clientHeight;renderer.setSize(w,h);cam.aspect=w/h;
+ const d=Math.max(15,11.5/cam.aspect);cam.position.set(0,1.4+d*.42,d);cam.lookAt(0,1.3,0);cam.updateProjectionMatrix()}
+addEventListener("resize",resize);resize();
+let last=performance.now(),shown=null;
+renderer.setAnimationLoop(now=>{const dt=Math.min(.05,(now-last)/1000);last=now;
+ const id=pinned||hover;if(!calm&&!drag&&!id&&!$("drawer").open)cake.rotation.y+=dt*.09;
+ let i=0;for(const c of candles.values()){const age=c.born?(now-c.born)/1000:9,drop=calm?1:Math.min(1,age/.7);
+  c.g.position.lerp(c.to,.1);c.g.position.y=TOP+(1-drop)**2*2;c.g.scale.setScalar(c.s*(c.d.id==id?1.18:1));
+  const k=calm?1:Math.max(0,Math.min(1,(age-.7)*3)),w=calm?0:Math.sin(now*.011+i*1.7)*.04+Math.sin(now*.023+i++)*.025;
+  c.f.scale.set((.27+w*.5)*k,(.48+w)*k,1)}
+ for(let j=bits.length;j--;){const b=bits[j];b.v.y-=6*dt;b.m.position.addScaledVector(b.v,dt);b.m.rotation.x+=9*dt;b.m.rotation.z+=5*dt;if((b.life-=dt)<0){cake.remove(b.m);bits.splice(j,1)}}
+ renderer.render(scene,cam);
+ const c=candles.get(id),tip=$("tip");tip.hidden=!c||$("drawer").open;
+ if(!tip.hidden){if(shown!=id){shown=id;tip.querySelector("b").textContent=c.d.name;tip.querySelector("p").textContent=c.d.text}
+  const p=c.f.getWorldPosition(new THREE.Vector3()).project(cam),x=(p.x+1)/2*innerWidth,y=(1-p.y)/2*canvas.clientHeight;
+  tip.style.left=Math.max(8,Math.min(innerWidth-tip.offsetWidth-8,x-30))+"px";tip.style.top=Math.max(8,y-tip.offsetHeight-22)+"px"}});
+
+// Shared storage: Supabase. The database rules allow visitors to read and add, never edit or delete.
+let sb=null,loaded=false,loading=false,again=false,pending=null;
+const rows=new Map();
+const toCandle=r=>({id:r.id,name:r.name,text:r.achievement,color:r.color,t:Date.parse(r.created_at)||Date.now()});
+const show=()=>sync([...rows.values()].filter(d=>Object.values(COLORS).includes(d.color)),loaded);
+async function load(){
+ if(loading){again=true;return}
+ loading=true;
+ try{
+  const all=[];
+  for(let from=0;;){ // Supabase returns limited pages, so keep reading until one is empty
+   const{data,error}=await sb.from("candles").select("id,name,achievement,color,created_at").order("created_at").order("id").range(from,from+999);
+   if(error)throw error;
+   if(!data.length)break;
+   all.push(...data);from+=data.length}
+  // Merge, so a candle that arrived while we were reading isn't lost.
+  all.forEach(r=>rows.set(r.id,toCandle(r)));
+  show();loaded=true;$("add").disabled=false;
+ }catch(e){console.error(e);say("Couldn’t load the candles. Check your connection and reload.")}
+ loading=false;
+ if(again){again=false;load()}
+}
+if(SUPABASE_URL.startsWith("PASTE")||SUPABASE_KEY.startsWith("PASTE"))say("Almost there: add your Supabase URL and key in index.html.");
+else if(!window.supabase)say("Couldn’t reach the candle service. Reload to try again.");
+else{
+ sb=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
+ sb.channel("candles")
+  .on("postgres_changes",{event:"*",schema:"public",table:"candles"},p=>{
+   if(p.eventType=="DELETE")rows.delete(p.old.id);else rows.set(p.new.id,toCandle(p.new));
+   show()})
+  // Reload after every (re)connection to pick up anything missed while offline.
+  .subscribe(status=>{if(status=="SUBSCRIBED")load()});
+ load();
+ document.addEventListener("visibilitychange",()=>{if(!document.hidden)load()});
+}
+
+const drawer=$("drawer");
+$("add").onclick=()=>{pinned=null;$("err").textContent="";drawer.showModal()};
+$("cancel").onclick=()=>drawer.close();
+$("light").onclick=async()=>{
+ const text=$("text").value.trim(),name=$("name").value.trim(),err=$("err");
+ $("text").setAttribute("aria-invalid",!text);$("name").setAttribute("aria-invalid",!name);
+ if(!text||!name){err.textContent=!text?"Tell us your win, big or small.":"Add a name so we know who to cheer for.";$(!text?"text":"name").focus();return}
+ const color=document.querySelector("[name=c]:checked").value;
+ // Reuse the id when retrying the same candle, so it can't be saved twice.
+ const key=JSON.stringify([name,text,color]);
+ if(pending?.key!==key)pending={key,id:crypto.randomUUID()};
+ const d={id:pending.id,name,text,color,t:Date.now()};
+ const btn=$("light");btn.disabled=true;btn.textContent="Lighting…";err.textContent="";
+ try{
+  const{error}=await sb.from("candles").insert({id:d.id,name,achievement:text,color});
+  if(error&&error.code!=="23505")throw error; // 23505: already saved
+  pending=null;if(!rows.has(d.id))rows.set(d.id,d);
+  drawer.close();$("text").value="";
+  // The live listener may already have added it.
+  let c=candles.get(d.id);if(!c){c=makeCandle(d);candles.set(d.id,c)}
+  c.born=performance.now();layout();c.g.position.copy(c.to);
+  say(`Your candle is lit. Congratulations, ${name}!`);
+  setTimeout(()=>{burst(c.to.clone().setY(TOP+1));pinned=d.id;setTimeout(()=>{if(pinned==d.id)pinned=null},4000)},800);
+ }catch(e){console.error(e);err.textContent="Your candle wasn’t saved. Check your connection and try again."}
+ btn.disabled=false;btn.textContent="Light my candle";
+};
+</script></body></html>
