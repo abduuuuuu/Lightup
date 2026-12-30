@@ -31,11 +31,26 @@ fieldset{border:0;padding:0;margin:0}#colors{display:flex;gap:14px}
 #colors input{appearance:none;width:40px;height:40px;border-radius:50%;background:var(--c);margin:0;cursor:pointer}
 #colors input:checked{box-shadow:0 0 0 3px var(--panel),0 0 0 6px var(--ink)}
 #err{color:#d22f4b;min-height:1.5em;margin-top:12px}
+#auth{position:fixed;inset:0;display:grid;place-items:center;padding:16px;background:#1a071a55;overflow:auto}
+#auth[hidden],#out[hidden]{display:none}
+#auth>div{background:var(--panel);padding:28px;border-radius:22px;width:min(380px,100%)}
+input[type=email],input[type=password]{width:100%;font:inherit;color:inherit;background:var(--bg);border:2px solid transparent;border-radius:10px;padding:11px}
+#out{position:fixed;right:8px;top:calc(8px + env(safe-area-inset-top,0px));padding:8px 14px;z-index:1}
+#tip.mine{pointer-events:auto}#acts{display:flex;gap:6px;margin-top:10px}#acts[hidden]{display:none}#acts button{padding:8px 16px}
+@media(max-width:600px){header{top:calc(52px + env(safe-area-inset-top,0px))}}
 @media(prefers-reduced-motion:reduce){dialog[open]{animation:none}}
 </style></head><body>
 <header><h1>Light Up 2026</h1><p>Every achievement deserves a candle.</p></header>
 <footer><p id="status" role="status">Setting the table…</p><button id="add" disabled>Add a candle</button></footer>
-<div id="tip" hidden><b></b><p></p></div>
+<div id="tip" hidden><b></b><p></p><div id="acts" hidden><button id="edit">Edit</button><button class="quiet" id="del">Delete</button></div></div>
+<button class="quiet" id="out" hidden>Sign out</button>
+<div id="auth" hidden><div>
+<h2>Join the party</h2><p>Sign in to see the cake and light your candle.</p>
+<label for="email">Email</label><input type="email" id="email" autocomplete="email">
+<label for="pass">Password (at least 6 characters)</label><input type="password" id="pass" autocomplete="current-password">
+<p id="aerr" role="alert"></p>
+<button id="up">Sign up</button> <button class="quiet" id="in">Sign in</button>
+</div></div>
 <dialog id="drawer" aria-labelledby="dh">
 <h2 id="dh">Add your candle</h2>
 <label for="text">What did you achieve this year?</label><textarea id="text" rows="4" maxlength="240" placeholder="I finally launched my first product…"></textarea>
@@ -102,7 +117,8 @@ function layout(){const list=[...candles.values()].sort((a,b)=>a.d.t-b.d.t),n=li
  list.forEach((c,i)=>{const r=n>1?R*Math.sqrt((i+.5)/n):0,a=i*2.39996;c.to.set(Math.cos(a)*r,TOP,Math.sin(a)*r);c.s=Math.min(1,Math.sqrt(45/n))});
  warm.intensity=n?Math.min(1.6,.5+n*.06):0;
  say(n?`${n} ${n>1?"wins":"win"} glowing. Hover or tap a candle to read one.`:"No candles yet. Yours can be the first.")}
-function sync(items,live){const ids=new Set(items.map(d=>d.id));
+function sync(items,live){const ids=new Set(items.map(d=>d.id));shown=null;
+ items.forEach(d=>{const c=candles.get(d.id);if(!c)return;if(c.d.color!==d.color){cake.remove(c.g);candles.delete(d.id)}else c.d=d});
  for(const[id,c]of candles)if(!ids.has(id)){cake.remove(c.g);candles.delete(id)}
  items.forEach(d=>{if(!candles.has(d.id)){const c=makeCandle(d);candles.set(d.id,c);c.fresh=true;if(live)c.born=performance.now()}});
  layout();for(const c of candles.values())if(c.fresh){c.g.position.copy(c.to);c.fresh=false}}
@@ -117,7 +133,7 @@ function pick(e){ptr.set(e.clientX/innerWidth*2-1,-((e.clientY-canvas.getBoundin
  const h=ray.intersectObjects([...candles.values()].map(c=>c.hit))[0];return h?h.object.userData.id:null}
 canvas.onpointerdown=e=>{drag={x:e.clientX,moved:0};canvas.setPointerCapture(e.pointerId)};
 canvas.onpointermove=e=>{if(drag){const dx=e.clientX-drag.x;drag.x=e.clientX;drag.moved+=Math.abs(dx);cake.rotation.y+=dx*.008}else if(e.pointerType=="mouse"){hover=pick(e);canvas.style.cursor=hover?"pointer":"grab"}};
-canvas.onpointerup=e=>{if(drag&&drag.moved<8)pinned=pick(e);drag=null};
+canvas.onpointerup=e=>{if(drag&&drag.moved<8){clearTimeout(unpin);pinned=pick(e)}drag=null};
 canvas.onpointercancel=()=>drag=null;
 canvas.onkeydown=e=>{const ids=[...candles.keys()];if(e.key=="Escape")pinned=null;
  if(ids.length&&/Arrow(Left|Right)/.test(e.key)){key=(key+(e.key=="ArrowRight"?1:ids.length-1))%ids.length;pinned=ids[key]}};
@@ -135,26 +151,30 @@ renderer.setAnimationLoop(now=>{const dt=Math.min(.05,(now-last)/1000);last=now;
  for(let j=bits.length;j--;){const b=bits[j];b.v.y-=6*dt;b.m.position.addScaledVector(b.v,dt);b.m.rotation.x+=9*dt;b.m.rotation.z+=5*dt;if((b.life-=dt)<0){cake.remove(b.m);bits.splice(j,1)}}
  renderer.render(scene,cam);
  const c=candles.get(id),tip=$("tip");tip.hidden=!c||$("drawer").open;
+ const mine=!!c&&pinned==id&&c.d.owner===me;$("acts").hidden=!mine;tip.classList.toggle("mine",mine);
+ if($("del").dataset.sure&&$("del").dataset.sure!==pinned){delete $("del").dataset.sure;$("del").textContent="Delete"}
  if(!tip.hidden){if(shown!=id){shown=id;tip.querySelector("b").textContent=c.d.name;tip.querySelector("p").textContent=c.d.text}
   const p=c.f.getWorldPosition(new THREE.Vector3()).project(cam),x=(p.x+1)/2*innerWidth,y=(1-p.y)/2*canvas.clientHeight;
   tip.style.left=Math.max(8,Math.min(innerWidth-tip.offsetWidth-8,x-30))+"px";tip.style.top=Math.max(8,y-tip.offsetHeight-22)+"px"}});
 
 // Shared storage: Supabase. The database rules allow visitors to read and add, never edit or delete.
-let sb=null,loaded=false,loading=false,again=false,pending=null;
+let me=null,editing=null,unpin,sb=null,loaded=false,loading=false,again=false,pending=null;
 const rows=new Map();
-const toCandle=r=>({id:r.id,name:r.name,text:r.achievement,color:r.color,t:Date.parse(r.created_at)||Date.now()});
+const toCandle=r=>({id:r.id,name:r.name,text:r.achievement,color:r.color,t:Date.parse(r.created_at)||Date.now(),owner:r.user_id});
 const show=()=>sync([...rows.values()].filter(d=>Object.values(COLORS).includes(d.color)),loaded);
 async function load(){
  if(loading){again=true;return}
  loading=true;
  try{
-  const all=[];
+  const all=[],who=me,before=[...rows.keys()];
   for(let from=0;;){ // Supabase returns limited pages, so keep reading until one is empty
-   const{data,error}=await sb.from("candles").select("id,name,achievement,color,created_at").order("created_at").order("id").range(from,from+999);
+   const{data,error}=await sb.from("candles").select("id,name,achievement,color,created_at,user_id").order("created_at").order("id").range(from,from+999);
    if(error)throw error;
    if(!data.length)break;
    all.push(...data);from+=data.length}
   // Merge, so a candle that arrived while we were reading isn't lost.
+  if(who!==me){loading=false;again=false;if(me)load();return}
+  const found=new Set(all.map(r=>r.id));before.forEach(id=>{if(!found.has(id))rows.delete(id)});
   all.forEach(r=>rows.set(r.id,toCandle(r)));
   show();loaded=true;$("add").disabled=false;
  }catch(e){console.error(e);say("Couldn’t load the candles. Check your connection and reload.")}
@@ -165,24 +185,69 @@ if(SUPABASE_URL.startsWith("PASTE")||SUPABASE_KEY.startsWith("PASTE"))say("Almos
 else if(!window.supabase)say("Couldn’t reach the candle service. Reload to try again.");
 else{
  sb=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
- sb.channel("candles")
-  .on("postgres_changes",{event:"*",schema:"public",table:"candles"},p=>{
-   if(p.eventType=="DELETE")rows.delete(p.old.id);else rows.set(p.new.id,toCandle(p.new));
-   show()})
-  // Reload after every (re)connection to pick up anything missed while offline.
-  .subscribe(status=>{if(status=="SUBSCRIBED")load()});
- load();
- document.addEventListener("visibilitychange",()=>{if(!document.hidden)load()});
+ let channel=null;
+ function enter(session){
+  const id=session?.user.id||null;
+  $("auth").hidden=!!id;$("out").hidden=!id;document.querySelector("footer").hidden=!id;
+  if(id===me)return;
+  me=id;loaded=false;pinned=null;pending=null;rows.clear();show();$("add").disabled=true;drawer.close();
+  if(channel){sb.removeChannel(channel);channel=null}
+  if(!id)return;
+  say("Setting the table…");
+  channel=sb.channel("candles")
+   .on("postgres_changes",{event:"*",schema:"public",table:"candles"},p=>{
+    if(p.eventType=="DELETE")rows.delete(p.old.id);else rows.set(p.new.id,toCandle(p.new));
+    show()})
+   .subscribe(status=>{if(status=="SUBSCRIBED")load()});
+  load();
+ }
+ // Deferred: Supabase calls shouldn't be made directly inside this callback.
+ sb.auth.onAuthStateChange((e,session)=>setTimeout(()=>enter(session)));
+ document.addEventListener("visibilitychange",()=>{if(!document.hidden&&me)load()});
+ const auth=async method=>{
+  const email=$("email").value.trim(),password=$("pass").value,err=$("aerr");
+  if(!email||password.length<6){err.textContent="Enter your email and a password of at least 6 characters.";return}
+  err.textContent="One moment…";$("up").disabled=$("in").disabled=true;
+  const{data,error}=await sb.auth[method]({email,password});
+  err.textContent=error?error.message:data.session?"":"Check your email to confirm, then sign in.";
+  if(data?.session)$("pass").value="";
+  $("up").disabled=$("in").disabled=false;
+ };
+ $("up").onclick=()=>auth("signUp");
+ $("in").onclick=()=>auth("signInWithPassword");
+ $("pass").onkeydown=e=>{if(e.key=="Enter")auth("signInWithPassword")};
+ $("out").onclick=()=>sb.auth.signOut();
 }
 
 const drawer=$("drawer");
-$("add").onclick=()=>{pinned=null;$("err").textContent="";drawer.showModal()};
+function openDrawer(d){
+ editing=d?.id||null;$("err").textContent="";pinned=null;
+ $("dh").textContent=d?"Edit your candle":"Add your candle";$("light").textContent=d?"Save changes":"Light my candle";
+ $("text").value=d?.text||"";$("name").value=d?.name||"";
+ if(d)document.querySelector(`[name=c][value="${d.color}"]`).checked=true;
+ drawer.showModal()}
+$("add").onclick=()=>openDrawer();
+$("edit").onclick=()=>openDrawer(rows.get(pinned));
+$("del").onclick=async()=>{
+ const b=$("del"),id=pinned;
+ if(b.dataset.sure!==id){b.dataset.sure=id;b.textContent="Confirm delete";return}
+ b.disabled=true;
+ const{data,error}=await sb.from("candles").delete().eq("id",id).select("id");
+ b.disabled=false;delete b.dataset.sure;b.textContent="Delete";
+ if(error||!data.length){say("Couldn’t delete that candle. Try again.");return}
+ rows.delete(id);pinned=null;show()};
 $("cancel").onclick=()=>drawer.close();
 $("light").onclick=async()=>{
  const text=$("text").value.trim(),name=$("name").value.trim(),err=$("err");
  $("text").setAttribute("aria-invalid",!text);$("name").setAttribute("aria-invalid",!name);
  if(!text||!name){err.textContent=!text?"Tell us your win, big or small.":"Add a name so we know who to cheer for.";$(!text?"text":"name").focus();return}
  const color=document.querySelector("[name=c]:checked").value;
+ if(editing){
+  const btn=$("light");btn.disabled=true;btn.textContent="Saving…";err.textContent="";
+  const{data,error}=await sb.from("candles").update({name,achievement:text,color}).eq("id",editing).select();
+  btn.disabled=false;btn.textContent="Save changes";
+  if(error||!data.length){err.textContent="Your changes weren’t saved. Try again.";return}
+  rows.set(editing,toCandle(data[0]));show();drawer.close();return}
  // Reuse the id when retrying the same candle, so it can't be saved twice.
  const key=JSON.stringify([name,text,color]);
  if(pending?.key!==key)pending={key,id:crypto.randomUUID()};
@@ -191,13 +256,13 @@ $("light").onclick=async()=>{
  try{
   const{error}=await sb.from("candles").insert({id:d.id,name,achievement:text,color});
   if(error&&error.code!=="23505")throw error; // 23505: already saved
-  pending=null;if(!rows.has(d.id))rows.set(d.id,d);
+  pending=null;if(!rows.has(d.id))rows.set(d.id,{...d,owner:me});
   drawer.close();$("text").value="";
   // The live listener may already have added it.
   let c=candles.get(d.id);if(!c){c=makeCandle(d);candles.set(d.id,c)}
   c.born=performance.now();layout();c.g.position.copy(c.to);
   say(`Your candle is lit. Congratulations, ${name}!`);
-  setTimeout(()=>{burst(c.to.clone().setY(TOP+1));pinned=d.id;setTimeout(()=>{if(pinned==d.id)pinned=null},4000)},800);
+  setTimeout(()=>{burst(c.to.clone().setY(TOP+1));pinned=d.id;unpin=setTimeout(()=>{if(pinned==d.id)pinned=null},4000)},800);
  }catch(e){console.error(e);err.textContent="Your candle wasn’t saved. Check your connection and try again."}
  btn.disabled=false;btn.textContent="Light my candle";
 };
